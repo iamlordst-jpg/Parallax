@@ -1,0 +1,45 @@
+name: Build Parallax IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project
+        run: unzip -q Parallax-repo.zip
+      - name: Generate voice clips
+        working-directory: Parallax
+        run: |
+          if ! ls Sounds/voice_* >/dev/null 2>&1; then bash scripts/make_voices.sh; fi
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: Parallax
+        run: xcodegen generate
+      - name: Build (unsigned)
+        working-directory: Parallax
+        run: |
+          xcodebuild -project Parallax.xcodeproj -scheme Parallax \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package IPA
+        working-directory: Parallax
+        run: |
+          APP=$(find build/Build/Products -maxdepth 3 -name "Parallax.app" | head -n 1)
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Parallax.ipa Payload
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "build-${{ github.run_number }}" Parallax/Parallax.ipa \
+            --title "Parallax build ${{ github.run_number }}" \
+            --notes "Unsigned IPA. Install with AltStore, SideStore or Sideloadly."
